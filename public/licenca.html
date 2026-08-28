@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ativacao - Deposito PDV</title>
+  <link rel="stylesheet" href="/css/fontawesome.min.css">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0f172a; display: flex; align-items: center; justify-content: center; height: 100vh; font-family: 'Segoe UI', system-ui, sans-serif; }
+    .container { background: #1e293b; border-radius: 16px; padding: 40px; max-width: 440px; width: 90%; box-shadow: 0 25px 50px rgba(0,0,0,0.4); text-align: center; }
+    .icon { width: 72px; height: 72px; background: linear-gradient(135deg, #f97316, #ea580c); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; }
+    .icon i { font-size: 32px; color: #fff; }
+    h1 { color: #f8fafc; font-size: 22px; margin-bottom: 6px; }
+    .subtitle { color: #94a3b8; font-size: 14px; margin-bottom: 28px; }
+    .input-group { position: relative; margin-bottom: 16px; }
+    .input-group input { width: 100%; padding: 14px 16px; background: #0f172a; border: 2px solid #334155; border-radius: 10px; color: #f8fafc; font-size: 15px; font-family: 'Consolas', monospace; text-align: center; letter-spacing: 1px; outline: none; transition: border-color 0.2s; }
+    .input-group input:focus { border-color: #f97316; }
+    .input-group input::placeholder { color: #475569; font-family: 'Segoe UI', sans-serif; letter-spacing: 0; }
+    .btn { width: 100%; padding: 14px; background: linear-gradient(135deg, #f97316, #ea580c); color: #fff; border: none; border-radius: 10px; font-size: 16px; font-weight: 600; cursor: pointer; transition: transform 0.1s, box-shadow 0.2s; }
+    .btn:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(249,115,22,0.4); }
+    .btn:active { transform: translateY(0); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
+    .error { background: #451a2a; border: 1px solid #dc2626; color: #fca5a5; padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 16px; display: none; }
+    .error i { margin-right: 6px; }
+    .info { color: #64748b; font-size: 12px; margin-top: 20px; line-height: 1.5; }
+    .info i { margin-right: 4px; }
+    .versao { color: #475569; font-size: 11px; margin-top: 16px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="icon"><i class="fas fa-key"></i></div>
+    <h1>Ativacao do Sistema</h1>
+    <p class="subtitle">Insira sua chave de licenca para ativar o Deposito PDV</p>
+
+    <div class="error" id="erroMsg">
+      <i class="fas fa-exclamation-circle"></i>
+      <span id="erroTexto"></span>
+    </div>
+
+    <div class="input-group">
+      <input type="text" id="chaveInput" placeholder="Cole sua chave de ativacao aqui" autocomplete="off" spellcheck="false">
+    </div>
+
+    <button class="btn" id="btnAtivar" onclick="ativar()">
+      <i class="fas fa-check-circle"></i> Ativar Sistema
+    </button>
+
+    <p class="info">
+      <i class="fas fa-info-circle"></i>
+      A chave de ativacao foi fornecida pelo fornecedor do sistema.
+    </p>
+
+    <p class="versao">Deposito PDV</p>
+  </div>
+
+  <script>
+    const input = document.getElementById('chaveInput');
+    const erroDiv = document.getElementById('erroMsg');
+    const erroTexto = document.getElementById('erroTexto');
+    const btnAtivar = document.getElementById('btnAtivar');
+
+    input.addEventListener('input', () => {
+      erroDiv.style.display = 'none';
+      input.style.borderColor = '#334155';
+    });
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') ativar();
+    });
+
+    function mostrarErro(msg) {
+      erroTexto.textContent = msg;
+      erroDiv.style.display = 'block';
+      input.style.borderColor = '#dc2626';
+    }
+
+    async function ativar() {
+      const chave = input.value.trim();
+      if (!chave) {
+        mostrarErro('Insira uma chave de ativacao.');
+        return;
+      }
+
+      btnAtivar.disabled = true;
+      btnAtivar.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Validando...';
+
+      try {
+        const result = await window.electronAPI.ativarLicenca(chave);
+        if (result.sucesso) {
+          btnAtivar.innerHTML = '<i class="fas fa-check"></i> Ativado!';
+          btnAtivar.style.background = '#16a34a';
+          setTimeout(() => {
+            window.electronAPI.reiniciarApp();
+          }, 1200);
+        } else {
+          mostrarErro(result.erro || 'Chave invalida.');
+          btnAtivar.disabled = false;
+          btnAtivar.innerHTML = '<i class="fas fa-check-circle"></i> Ativar Sistema';
+        }
+      } catch (e) {
+        mostrarErro('Erro ao validar chave.');
+        btnAtivar.disabled = false;
+        btnAtivar.innerHTML = '<i class="fas fa-check-circle"></i> Ativar Sistema';
+      }
+    }
+
+    input.focus();
+  </script>
+</body>
+</html>

@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Faca seu Pedido</title>
+  <link rel="stylesheet" href="/css/fontawesome.min.css">
+  <script src="/css/tailwind.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { font-family: 'Inter', sans-serif; background: #f0f4f8; }
+    .cat-header { position: sticky; top: 0; z-index: 10; }
+    .qty-btn { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; border-radius: 8px; font-weight: 700; font-size: 18px; cursor: pointer; user-select: none; transition: all 0.15s; }
+    .qty-btn.minus { background: #fee2e2; color: #dc2626; }
+    .qty-btn.plus { background: #dcfce7; color: #16a34a; }
+    .qty-btn:active { transform: scale(0.9); }
+    .product-card { transition: all 0.2s; }
+    .product-card.selected { border-color: #22c55e; background: #f0fdf4; }
+    .qty-input { width: 48px; text-align: center; font-weight: 600; border: 2px solid #e5e7eb; border-radius: 8px; padding: 4px; font-size: 16px; }
+    .qty-input:focus { outline: none; border-color: #22c55e; }
+    .fab-btn { position: fixed; bottom: 24px; right: 24px; z-index: 50; }
+    .badge { position: absolute; top: -6px; right: -6px; background: #dc2626; color: white; border-radius: 50%; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+    .out-of-stock { opacity: 0.5; pointer-events: none; }
+    .toast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: #16a34a; color: white; padding: 12px 24px; border-radius: 12px; font-weight: 600; z-index: 100; animation: slideDown 0.3s ease; }
+    @keyframes slideDown { from { opacity: 0; transform: translateX(-50%) translateY(-20px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+    @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    .animate-slide-up { animation: slideUp 0.3s ease; }
+  </style>
+</head>
+<body class="min-h-screen pb-24">
+  <div id="header" class="bg-white shadow-sm border-b sticky top-0 z-20">
+    <div class="max-w-lg mx-auto px-4 py-4 flex items-center justify-between">
+      <div>
+        <h1 class="text-xl font-bold text-gray-800" id="empresaNome">Carregando...</h1>
+        <p class="text-sm text-gray-500">Selecione seus produtos</p>
+      </div>
+      <div class="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center">
+        <i class="fas fa-store text-green-600 text-xl"></i>
+      </div>
+    </div>
+  </div>
+
+  <div id="produtos-container" class="max-w-lg mx-auto px-4 py-4 space-y-4">
+    <div class="text-center py-12 text-gray-400">
+      <i class="fas fa-spinner fa-spin text-3xl mb-3"></i>
+      <p>Carregando produtos...</p>
+    </div>
+  </div>
+
+  <div id="fab-container" class="fab-btn hidden">
+    <button onclick="enviarPedido()" class="bg-green-500 hover:bg-green-600 text-white rounded-full shadow-lg px-6 py-4 flex items-center gap-3 transition">
+      <div class="relative">
+        <i class="fab fa-whatsapp text-2xl"></i>
+        <span id="badge" class="badge hidden">0</span>
+      </div>
+      <span id="fab-text" class="font-bold">Enviar Pedido</span>
+    </button>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <div id="modalResumo" class="hidden fixed inset-0 bg-black/50 z-50 flex items-end justify-center">
+    <div class="bg-white rounded-t-2xl w-full max-w-lg p-6 animate-slide-up">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="text-lg font-bold text-gray-800">Confirmar Pedido</h3>
+        <button onclick="document.getElementById('modalResumo').classList.add('hidden')" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button>
+      </div>
+      <div id="modalItens" class="space-y-1 mb-4 max-h-40 overflow-y-auto"></div>
+      <input type="hidden" id="modalItensJson">
+      <div class="space-y-3 mb-4">
+        <input id="inputTelefone" type="tel" placeholder="Seu telefone (WhatsApp)" class="w-full border-2 border-gray-200 rounded-xl px-4 py-3 focus:border-green-500 focus:outline-none" maxlength="15">
+        <input id="inputNome" type="text" placeholder="Seu nome" class="w-full border-2 border-gray-200 rounded-xl px-4 py-3 focus:border-green-500 focus:outline-none">
+        <input id="inputEndereco" type="text" placeholder="Endereço completo (Rua, Numero - Bairro)" class="w-full border-2 border-gray-200 rounded-xl px-4 py-3 focus:border-green-500 focus:outline-none">
+        <input id="inputReferencia" type="text" placeholder="Ponto de referência (opcional)" class="w-full border-2 border-gray-200 rounded-xl px-4 py-3 focus:border-green-500 focus:outline-none">
+      </div>
+      <button id="btnConfirmar" onclick="confirmarPedido()" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-3 rounded-xl transition flex items-center justify-center">
+        <i class="fas fa-paper-plane mr-2"></i>Confirmar Pedido
+      </button>
+    </div>
+  </div>
+
+  <div id="sucessoModal" class="hidden fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-6">
+    <div class="bg-white rounded-2xl w-full max-w-sm p-8 text-center">
+      <div id="sucessoMsg"></div>
+      <div class="flex gap-3 mt-6">
+        <button onclick="fecharSucesso()" class="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-3 rounded-xl transition">Fechar</button>
+        <a id="btnVoltarWhatsApp" href="#" class="flex-1 bg-green-500 hover:bg-green-600 text-white font-bold py-3 rounded-xl transition flex items-center justify-center"><i class="fab fa-whatsapp mr-2"></i>Voltar ao WhatsApp</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let API = '';
+    let depositoChave = '';
+    let produtos = [];
+    let config = {};
+    let selections = {};
+
+    async function resolverAPI() {
+      const params = new URLSearchParams(window.location.search);
+      depositoChave = params.get('deposito') || '';
+      if (!depositoChave) return '';
+      try {
+        const res = await fetch('depositos.json', { cache: 'no-cache' });
+        const mapa = await res.json();
+        const url = mapa && mapa[depositoChave] ? String(mapa[depositoChave]).replace(/\/+$/, '') : '';
+        if (url) return url;
+      } catch (e) {}
+      return '';
+    }
+
+    async function init() {
+      try {
+        API = await resolverAPI();
+        const [prodRes, configRes] = await Promise.all([
+          fetch(API + '/api/produtos'),
+          fetch(API + '/api/configuracoes')
+        ]);
+        const prodData = await prodRes.json();
+        config = await configRes.json();
+        produtos = (prodData.data || prodData).filter(p => p.ativo == 1 || p.ativo === true);
+        document.getElementById('empresaNome').textContent = config.empresa?.nome_fantasia || config.empresa?.razao_social || 'Faça seu Pedido';
+        document.title = config.empresa?.nome_fantasia || 'Faça seu Pedido';
+        const params = new URLSearchParams(window.location.search);
+        const tel = params.get('tel');
+        if (tel) {
+          document.getElementById('inputTelefone').value = tel.replace(/\D/g, '');
+        }
+        renderProdutos();
+      } catch (e) {
+        document.getElementById('produtos-container').innerHTML = '<div class="text-center py-12 text-red-400"><i class="fas fa-exclamation-circle text-3xl mb-3"></i><p>Erro ao carregar produtos</p></div>';
+      }
+    }
+
+    function renderProdutos() {
+      const container = document.getElementById('produtos-container');
+      const categorias = {};
+      produtos.forEach(p => {
+        const cat = p.categoria || 'Outros';
+        if (!categorias[cat]) categorias[cat] = [];
+        categorias[cat].push(p);
+      });
+
+      let html = '';
+      for (const [cat, items] of Object.entries(categorias)) {
+        html += `<div class="cat-header bg-gradient-to-r from-green-500 to-green-600 text-white rounded-xl px-4 py-3 font-bold text-lg shadow-sm">${cat}</div>`;
+        html += '<div class="space-y-2">';
+        items.forEach(p => {
+          const semEstoque = p.qtd_cheios != null && p.qtd_cheios <= 0;
+          const sel = selections[p.id] || 0;
+          html += `
+            <div id="card-${p.id}" class="product-card bg-white rounded-xl p-4 shadow-sm border-2 border-transparent ${semEstoque ? 'out-of-stock' : ''} ${sel > 0 ? 'selected' : ''}">
+              <div class="flex items-center justify-between">
+                <div class="flex-1 mr-3">
+                  <p class="font-semibold text-gray-800">${p.nome}</p>
+                  <p class="text-green-600 font-bold">R$ ${(p.preco_venda || 0).toFixed(2).replace('.', ',')}</p>
+                  ${p.qtd_cheios != null ? `<p class="text-xs ${p.qtd_cheios > 0 ? 'text-gray-400' : 'text-red-400 font-semibold'}">${p.qtd_cheios > 0 ? p.qtd_cheios + ' em estoque' : 'Sem estoque'}</p>` : ''}
+                </div>
+                <div class="flex items-center gap-2">
+                  <div class="qty-btn minus" onclick="alterarQtd(${p.id}, -1)">-</div>
+                  <input type="number" id="qty-${p.id}" class="qty-input" value="${sel}" min="0" max="99" onchange="setQtd(${p.id}, this.value)" ${semEstoque ? 'disabled' : ''}>
+                  <div class="qty-btn plus" onclick="alterarQtd(${p.id}, 1)">+</div>
+                </div>
+              </div>
+            </div>`;
+        });
+        html += '</div>';
+      }
+      container.innerHTML = html || '<p class="text-center text-gray-400 py-8">Nenhum produto disponível</p>';
+    }
+
+    function alterarQtd(id, delta) {
+      const input = document.getElementById('qty-' + id);
+      const nova = Math.max(0, Math.min(99, (selections[id] || 0) + delta));
+      selections[id] = nova;
+      input.value = nova;
+      const card = document.getElementById('card-' + id);
+      if (nova > 0) card.classList.add('selected');
+      else card.classList.remove('selected');
+      atualizarBadge();
+    }
+
+    function setQtd(id, val) {
+      const nova = Math.max(0, Math.min(99, parseInt(val) || 0));
+      selections[id] = nova;
+      const card = document.getElementById('card-' + id);
+      if (nova > 0) card.classList.add('selected');
+      else card.classList.remove('selected');
+      atualizarBadge();
+    }
+
+    function atualizarBadge() {
+      const total = Object.values(selections).reduce((a, b) => a + b, 0);
+      const badge = document.getElementById('badge');
+      const fab = document.getElementById('fab-container');
+      const fabText = document.getElementById('fab-text');
+      if (total > 0) {
+        badge.textContent = total;
+        badge.classList.remove('hidden');
+        fab.classList.remove('hidden');
+        fabText.textContent = `Enviar Pedido (${total})`;
+      } else {
+        fab.classList.add('hidden');
+      }
+    }
+
+    function enviarPedido() {
+      const itens = [];
+      let total = 0;
+      for (const [id, qtd] of Object.entries(selections)) {
+        if (qtd > 0) {
+          const p = produtos.find(x => x.id == id);
+          if (p) {
+            itens.push({ produto_id: p.id, quantidade: qtd, nome: p.nome, preco: p.preco_venda });
+            total += (p.preco_venda || 0) * qtd;
+          }
+        }
+      }
+      if (itens.length === 0) {
+        showToast('Selecione ao menos um produto!');
+        return;
+      }
+
+      document.getElementById('modalItens').innerHTML = itens.map(i => `<div class="flex justify-between text-sm"><span>${i.quantidade}x ${i.nome}</span><span>R$ ${(i.preco * i.quantidade).toFixed(2).replace('.',',')}</span></div>`).join('') + `<div class="flex justify-between font-bold text-green-600 mt-2 pt-2 border-t"><span>Total</span><span>R$ ${total.toFixed(2).replace('.',',')}</span></div>`;
+      document.getElementById('modalResumo').classList.remove('hidden');
+      document.getElementById('modalItensJson').value = JSON.stringify(itens);
+    }
+
+    async function confirmarPedido() {
+      const telefone = document.getElementById('inputTelefone').value.replace(/\D/g, '');
+      const nome = document.getElementById('inputNome').value.trim();
+      const endereco = document.getElementById('inputEndereco').value.trim();
+      const referencia = document.getElementById('inputReferencia').value.trim();
+      if (!telefone || telefone.length < 10) {
+        showToast('Informe um telefone válido!');
+        return;
+      }
+      if (!endereco) {
+        showToast('Informe o endereço de entrega!');
+        return;
+      }
+      const btn = document.getElementById('btnConfirmar');
+      btn.disabled = true;
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Enviando...';
+
+      try {
+        const itens = JSON.parse(document.getElementById('modalItensJson').value);
+        const partes = endereco.split(/[-,]/);
+        const bairro = partes.length > 1 ? partes.slice(1).join(' ').trim() : '';
+        const res = await fetch(API + '/api/pedidos-menu', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            telefone,
+            nome: nome || 'Cliente Menu',
+            endereco,
+            bairro,
+            ponto_referencia: referencia,
+            itens: itens.map(i => ({ produto_id: i.produto_id, quantidade: i.quantidade })),
+            forma_pagamento: 'A_Definir'
+          })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          document.getElementById('modalResumo').classList.add('hidden');
+          document.getElementById('sucessoMsg').innerHTML = `<i class="fas fa-check-circle text-5xl text-green-500 mb-4"></i><h2 class="text-xl font-bold text-gray-800 mb-2">Pedido #${data.venda_id} Enviado!</h2><p class="text-gray-500 mb-1">Total: <strong>R$ ${data.total.toFixed(2).replace('.',',')}</strong></p><p class="text-gray-400 text-sm">Aguarde a confirmacao pelo WhatsApp</p>`;
+          const telClean = telefone.replace(/\D/g, '');
+          document.getElementById('btnVoltarWhatsApp').href = `https://wa.me/55${telClean}?text=Pedido%20%23${data.venda_id}`;
+          document.getElementById('sucessoModal').classList.remove('hidden');
+          selections = {};
+          atualizarBadge();
+          renderProdutos();
+        } else {
+          showToast(data.error || 'Erro ao enviar pedido');
+          btn.disabled = false;
+          btn.innerHTML = '<i class="fas fa-paper-plane mr-2"></i>Confirmar Pedido';
+        }
+      } catch (e) {
+        showToast('Erro de conexão');
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fas fa-paper-plane mr-2"></i>Confirmar Pedido';
+      }
+    }
+
+    function fecharSucesso() {
+      document.getElementById('sucessoModal').classList.add('hidden');
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      setTimeout(() => t.classList.add('hidden'), 3000);
+    }
+
+    init();
+  </script>
+</body>
+</html>

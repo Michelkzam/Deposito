@@ -1,0 +1,86 @@
+{
+  "name": "deposito-pdv",
+  "version": "1.0.1",
+  "description": "PDV, Atendimento Automatizado e Gestao Comercial - Deposito de Agua, Gas e Bebidas",
+  "main": "electron/main.js",
+  "author": "Deposito PDV",
+  "license": "MIT",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "concurrently \"node server/index.js\" \"electron .\"",
+    "electron": "electron .",
+    "build:win": "electron-builder --win --x64",
+    "build:portable": "electron-builder --win portable",
+    "test": "node test/api.test.js"
+  },
+  "build": {
+    "appId": "com.deposito.pdv",
+    "productName": "Deposito PDV",
+    "copyright": "Copyright © 2025 Deposito PDV",
+    "directories": {
+      "output": "dist_instalador"
+    },
+    "asar": false,
+    "files": [
+      "electron/**/*",
+      "server/**/*",
+      "public/**/*",
+      "node_modules/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "data",
+        "to": "data",
+        "filter": ["**/*", "!flowdesk.json", "!backups/**"]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "public/img/icon.ico",
+      "artifactName": "DepositoPDV-${version}-Setup.${ext}",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Deposito PDV",
+      "installerIcon": "public/img/icon.ico",
+      "uninstallerIcon": "public/img/icon.ico",
+      "installerHeaderIcon": "public/img/icon.ico",
+      "warningsAsErrors": false,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "include": "installer.nsh"
+    },
+    "linux": {
+      "target": ["AppImage"],
+      "icon": "public/img/icon.png"
+    },
+    "mac": {
+      "target": ["dmg"],
+      "icon": "public/img/icon.png"
+    }
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^7.0.0-rc13",
+    "better-sqlite3": "^11.0.0",
+    "cors": "^2.8.5",
+    "express": "^4.18.2",
+    "socket.io": "^4.7.4"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "electron": "^28.2.0",
+    "electron-builder": "^24.9.1"
+  }
+}

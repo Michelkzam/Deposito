@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Deposito PDV - Agua, Gas e Bebidas</title>
+  <script src="/css/tailwind.js"></script>
+  <link rel="stylesheet" href="/css/fontawesome.min.css">
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    * { font-family: 'Segoe UI', system-ui, sans-serif; }
+    .page { display: none; } .page.active { display: block; }
+    .nav-item.active { background: rgba(59,130,246,0.15); color: #3b82f6; border-right: 3px solid #3b82f6; }
+    @keyframes slideIn { from { opacity:0; transform:translateY(-10px); } to { opacity:1; transform:translateY(0); } }
+    .slide-in { animation: slideIn 0.3s ease; }
+    @keyframes pulse-border { 0%,100% { border-color:#ef4444; } 50% { border-color:transparent; } }
+    .alert-pulse { animation: pulse-border 1.5s infinite; }
+    .toast { position:fixed; top:20px; right:20px; z-index:9999; min-width:300px; }
+    .section-header { cursor: pointer; user-select: none; }
+    .section-header .chevron { transition: transform 0.2s ease; }
+    .section-header.collapsed .chevron { transform: rotate(-90deg); }
+    .section-items { overflow: hidden; transition: max-height 0.3s ease, opacity 0.2s ease; }
+    .section-items.collapsed { max-height: 0 !important; opacity: 0; padding-top: 0 !important; padding-bottom: 0 !important; }
+
+    .table-responsive { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .table-responsive table { min-width: 600px; }
+
+    @media (max-width: 1024px) {
+      .sidebar { position: fixed; z-index: 50; height: 100vh; width: 0; overflow: hidden; transition: width 0.3s; }
+      .sidebar.open { width: 250px; }
+      .main-content { margin-left: 0 !important; }
+      .menu-toggle { display: flex !important; }
+    }
+
+    @media (max-width: 768px) {
+      .sidebar { position: fixed; z-index: 50; height: 100vh; width: 0; overflow: hidden; transition: width 0.3s; }
+      .sidebar.open { width: 250px; }
+      .main-content { margin-left: 0 !important; padding: 12px !important; }
+      .menu-toggle { display: flex !important; }
+      .toast { min-width: auto; right: 10px; left: 10px; top: 10px; }
+      .grid-2-col { grid-template-columns: 1fr !important; }
+      .grid-3-col { grid-template-columns: 1fr !important; }
+      .grid-4-col { grid-template-columns: 1fr 1fr !important; }
+      .flex-wrap-responsive { flex-wrap: wrap; }
+      .gap-responsive { gap: 8px; }
+      .pdv-layout { flex-direction: column !important; }
+      .pdv-sidebar { width: 100% !important; max-width: 100% !important; }
+      .pdv-main { width: 100% !important; }
+      .whatsapp-layout { grid-template-columns: 1fr !important; }
+      .report-filters { flex-direction: column; }
+      .report-filters input, .report-filters select, .report-filters button { width: 100%; }
+      h1.text-2xl { font-size: 1.1rem !important; }
+      h3.font-semibold { font-size: 0.9rem !important; }
+      .btn-sm-responsive { padding: 6px 10px !important; font-size: 0.75rem !important; }
+    }
+
+    @media (max-width: 480px) {
+      .grid-4-col { grid-template-columns: 1fr !important; }
+      .main-content { padding: 8px !important; }
+      .page { padding: 8px !important; }
+    }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+<div id="toast-container" class="toast"></div>
+<div id="loginOverlay" class="fixed inset-0 bg-black bg-opacity-50 z-[9999] flex items-center justify-center hidden">
+  <div class="bg-white rounded-xl shadow-2xl p-8 w-full max-w-sm mx-4">
+    <div class="text-center mb-6">
+      <i class="fas fa-lock text-4xl text-blue-500 mb-3"></i>
+      <h2 class="text-xl font-bold text-gray-800">Acesso Restrito</h2>
+      <p class="text-sm text-gray-500 mt-1">Informe a senha do administrador</p>
+    </div>
+    <div class="space-y-4">
+      <input type="password" id="loginSenha" placeholder="Senha..." class="w-full border rounded-lg px-4 py-3 text-center text-lg" onkeydown="if(event.key==='Enter')fazerLogin()">
+      <button onclick="fazerLogin()" class="w-full bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700"><i class="fas fa-sign-in-alt mr-2"></i>Entrar</button>
+    </div>
+  </div>
+</div>
+<aside id="sidebar" class="sidebar fixed left-0 top-0 h-full bg-gray-900 text-white w-60 flex flex-col">
+  <div class="p-4 border-b border-gray-700">
+    <div class="flex flex-col items-center gap-2">
+      <div id="sidebarLogo" class="w-35 h-35 bg-blue-600 rounded-xl flex items-center justify-center flex-shrink-0 overflow-hidden" style="width:140px;height:140px"><i class="fas fa-tint text-white text-2xl"></i></div>
+      <div class="text-center"><h1 class="font-bold text-lg" id="sidebarNomeEmpresa">Deposito</h1><p class="text-xs text-gray-400" id="sidebarSubNome">PDV & Gestao</p></div>
+    </div>
+  </div>
+  <nav class="flex-1 py-4 overflow-y-auto">
+    <div class="px-3 mb-2">
+      <div class="section-header flex items-center justify-between px-3 py-2 rounded-lg hover:bg-gray-800" onclick="toggleSection(this)">
+        <p class="text-xs text-gray-500 uppercase tracking-wider">Principal</p>
+        <i class="fas fa-chevron-down text-gray-500 chevron text-xs"></i>
+      </div>
+      <div class="section-items" style="max-height:200px;">
+        <a href="#" class="nav-item active flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm" onclick="showPage('dashboard')"><i class="fas fa-chart-pie w-5"></i><span>Dashboard</span></a>
+        <a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm" onclick="showPage('pdv')"><i class="fas fa-cash-register w-5"></i><span>PDV - Caixa</span></a>
+        <a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm" onclick="showPage('pedidos')"><i class="fas fa-list-ul w-5"></i><span>Pedidos</span></a>
+      </div>
+    </div>
+    <div class="px-3 mb-2">
+      <div class="section-header flex items-center justify-between px-3 py-2 rounded-lg hover:bg-gray-800" onclick="toggleSection(this)">
+        <p class="text-xs text-gray-500 uppercase tracking-wider">Cadastros</p>
+        <i class="fas fa-chevron-down text-gray-500 chevron text-xs"></i>
+      </div>
+      <div class="section-items" style="max-height:300px;">
+        <a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm" onclick="showPage('clientes')"><i class="fas fa-users w-5"></i><span>Clientes</span></a>
+        <a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm" onclick="showPage('produtos')"><i class="fas fa-box w-5"></i><span>Produtos</span></a>
+        <a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm" onclick="showPage('bairros')"><i class="fas fa-map-marker-alt w-5"></i><span>Bairros/Taxas</span></a>
+        <a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm" onclick="showPage('entregadores')"><i class="fas fa-motorcycle w-5"></i><span>Entregadores</span></a>
+      </div>
+    </div>
+    <div class="px-3 mb-2">
+      <div class="section-header flex items-center justify-between px-3 py-2 rounded-lg hover:bg-gray-800" onclick="toggleSection(this)">
+        <p class="text-xs text-gray-500 uppercase tracking-wider">Gestao</p>
+        <i class="fas fa-chevron-down text-gray-500 chevron text-xs"></i>
+      </div>
+      <div class="section-items" style="max-height:250px;">
+        <a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm" onclick="showPage('comodatos')"><i class="fas fa-exchange-alt w-5"></i><span>Vasilhames</span></a>
+        <a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm" onclick="showPage('estoque')"><i class="fas fa-warehouse w-5"></i><span>Estoque</span></a>
+        <a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm" onclick="showPage('entregas')"><i class="fas fa-truck w-5"></i><span>Entregas</span></a>
+      </div>
+    </div>
+    <div class="px-3 mb-2">
+      <div class="section-header flex items-center justify-between px-3 py-2 rounded-lg hover:bg-gray-800" onclick="toggleSection(this)">
+        <p class="text-xs text-gray-500 uppercase tracking-wider">Sistema</p>
+        <i class="fas fa-chevron-down text-gray-500 chevron text-xs"></i>
+      </div>
+      <div class="section-items" style="max-height:250px;">
+        <a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm" onclick="showPage('whatsapp')"><i class="fab fa-whatsapp w-5"></i><span>WhatsApp</span></a>
+        <a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm" onclick="showPage('relatorios')"><i class="fas fa-file-alt w-5"></i><span>Relatorios</span></a>
+        <a href="#" class="nav-item flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm" onclick="showPage('configuracoes')"><i class="fas fa-cog w-5"></i><span>Configuracoes</span></a>
+      </div>
+    </div>
+  </nav>
+</aside>
+<main id="mainContent" class="ml-60 min-h-screen transition-all">
+  <header class="bg-white shadow-sm border-b sticky top-0 z-30">
+    <div class="flex items-center justify-between px-4 md:px-6 py-3">
+      <button onclick="document.getElementById('sidebar').classList.toggle('open');document.getElementById('sidebarOverlay').classList.toggle('hidden')" class="menu-toggle hidden text-gray-600 mr-3"><i class="fas fa-bars text-xl"></i></button>
+      <h2 id="pageTitle" class="text-lg font-semibold text-gray-800">Dashboard</h2>
+      <span class="text-sm text-gray-500 hidden sm:inline" id="currentDate"></span>
+    </div>
+  </header>
+
+  <!-- DASHBOARD -->
+  <div id="page-dashboard" class="page active p-4 md:p-6">
+    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 md:gap-4 mb-6">
+      <div onclick="navigateTo('page-pedidos')" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-blue-500 cursor-pointer hover:shadow-md transition"><div class="flex items-center justify-between"><div><p class="text-sm text-gray-500">Vendas Hoje</p><p class="text-2xl font-bold" id="dashVendasHoje">0</p></div><div class="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center"><i class="fas fa-shopping-cart text-blue-600 text-xl"></i></div></div></div>
+      <div onclick="navigateTo('page-relatorios')" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-green-500 cursor-pointer hover:shadow-md transition"><div class="flex items-center justify-between"><div><p class="text-sm text-gray-500">Faturamento</p><p class="text-2xl font-bold" id="dashFaturamento">R$ 0,00</p></div><div class="w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center"><i class="fas fa-dollar-sign text-green-600 text-xl"></i></div></div></div>
+      <div onclick="navigateTo('page-pedidos')" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-yellow-500 cursor-pointer hover:shadow-md transition"><div class="flex items-center justify-between"><div><p class="text-sm text-gray-500">Pendentes</p><p class="text-2xl font-bold" id="dashPendentes">0</p></div><div class="w-12 h-12 bg-yellow-100 rounded-lg flex items-center justify-center"><i class="fas fa-clock text-yellow-600 text-xl"></i></div></div></div>
+      <div onclick="navigateTo('page-produtos')" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-red-500 cursor-pointer hover:shadow-md transition"><div class="flex items-center justify-between"><div><p class="text-sm text-gray-500">Estoque Baixo</p><p class="text-2xl font-bold" id="dashEstoqueBaixo">0</p></div><div class="w-12 h-12 bg-red-100 rounded-lg flex items-center justify-center"><i class="fas fa-exclamation-triangle text-red-600 text-xl"></i></div></div></div>
+      <div id="dashWhatsAppCard" onclick="navigateTo('page-whatsapp')" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-gray-400 cursor-pointer hover:shadow-md transition">
+        <div class="flex items-center justify-between">
+          <div>
+            <p class="text-sm text-gray-500">WhatsApp</p>
+            <p class="text-lg font-bold" id="dashWAStatus">Verificando...</p>
+            <button id="dashWABtn" class="hidden mt-1 text-xs bg-green-500 text-white px-2 py-1 rounded hover:bg-green-600" onclick="event.stopPropagation();dashWAConectar()"><i class="fas fa-plug mr-1"></i>Conectar</button>
+          </div>
+          <div id="dashWAIcon" class="w-12 h-12 bg-gray-100 rounded-lg flex items-center justify-center"><i class="fab fa-whatsapp text-gray-400 text-xl"></i></div>
+        </div>
+      </div>
+    </div>
+    <div class="bg-white rounded-xl shadow-sm p-5"><h3 class="font-semibold mb-4"><i class="fas fa-history mr-2 text-blue-500"></i>Ultimos Pedidos</h3><div id="ultimasVendas" class="space-y-3"></div></div>
+  </div>
+
+  <!-- PDV -->
+  <div id="page-pdv" class="page p-4 md:p-6">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div class="lg:col-span-2 space-y-4">
+        <div class="bg-white rounded-xl shadow-sm p-5">
+          <div class="flex flex-col md:flex-row gap-4 mb-4">
+            <div class="flex-1"><label class="text-sm font-medium text-gray-600 mb-1 block">Buscar Cliente</label><div class="relative"><input type="text" id="pdvBuscaCliente" placeholder="Telefone ou nome..." class="w-full border rounded-lg px-4 py-2.5 pl-10 focus:ring-2 focus:ring-blue-500" oninput="buscarClientePDV()"><i class="fas fa-search absolute left-3 top-3 text-gray-400"></i></div></div>
+            <div class="flex items-end"><button onclick="abrirModalCliente()" class="bg-green-600 text-white px-4 py-2.5 rounded-lg hover:bg-green-700"><i class="fas fa-plus mr-1"></i>Novo</button></div>
+          </div>
+          <div id="pdvClienteSel" class="hidden bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4 slide-in">
+            <div class="flex justify-between items-start"><div><p class="font-semibold text-blue-800" id="pdvCliNome"></p><p class="text-sm text-blue-600" id="pdvCliEnd"></p><p class="text-sm text-blue-500" id="pdvCliBairro"></p></div><button onclick="limparClientePDV()" class="text-red-500 hover:text-red-700"><i class="fas fa-times"></i></button></div>
+            <div id="pdvComAlert" class="hidden mt-2 bg-yellow-100 border border-yellow-300 rounded p-2 text-sm text-yellow-800 alert-pulse"><i class="fas fa-exclamation-triangle mr-1"></i><span id="pdvComTxt"></span></div>
+          </div>
+        </div>
+        <div class="bg-white rounded-xl shadow-sm p-5">
+          <h3 class="font-semibold mb-4"><i class="fas fa-box mr-2 text-blue-500"></i>Adicionar Produto</h3>
+          <div class="flex flex-col md:flex-row gap-3">
+            <div class="flex-1"><select id="pdvProduto" class="w-full border rounded-lg px-4 py-2.5"><option value="">Selecione...</option></select></div>
+            <div class="w-24"><input type="number" id="pdvQtd" value="1" min="1" class="w-full border rounded-lg px-3 py-2.5 text-center"></div>
+            <button onclick="adicionarItemPDV()" class="bg-blue-600 text-white px-6 py-2.5 rounded-lg hover:bg-blue-700"><i class="fas fa-plus mr-1"></i>Adicionar</button>
+          </div>
+          <div class="mt-3"><select id="pdvVasilhame" class="w-full border rounded-lg px-4 py-2.5"><option value="N/A">Sem vasilhame</option><option value="Venda_Completa">Venda Completa</option><option value="Troca">Troca</option><option value="Comodato">Comodato</option></select></div>
+        </div>
+        <div class="bg-white rounded-xl shadow-sm p-5">
+          <h3 class="font-semibold mb-4"><i class="fas fa-shopping-cart mr-2 text-green-500"></i>Carrinho</h3>
+          <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="bg-gray-50"><tr><th class="text-left px-4 py-2">Produto</th><th class="text-center px-2">Qtd</th><th class="text-right px-2">Preco</th><th class="text-right px-2">Subtotal</th><th class="text-center px-2">Vasilhame</th><th class="text-center px-2"></th></tr></thead><tbody id="pdvCarrinho" class="divide-y"></tbody></table></div>
+          <div id="pdvVazio" class="text-center py-8 text-gray-400"><i class="fas fa-shopping-cart text-4xl mb-2"></i><p>Carrinho vazio</p></div>
+        </div>
+      </div>
+      <div class="space-y-4">
+        <div class="bg-white rounded-xl shadow-sm p-5 sticky top-20">
+          <h3 class="font-semibold mb-4"><i class="fas fa-calculator mr-2 text-purple-500"></i>Resumo</h3>
+          <div class="space-y-3">
+            <div class="flex justify-between text-sm"><span class="text-gray-500">Produtos:</span><span id="pdvSubtotal">R$ 0,00</span></div>
+            <div class="flex items-center gap-2">
+              <span class="text-gray-500 text-sm">Taxa Entrega:</span>
+              <select id="pdvBairroTaxa" class="flex-1 border rounded-lg px-3 py-1.5 text-sm" onchange="atualizarTaxaBairro()">
+                <option value="0">Sem taxa (Retirada)</option>
+              </select>
+              <input type="number" id="pdvTaxaManual" step="0.01" value="0" min="0" class="w-24 border rounded-lg px-3 py-1.5 text-sm text-right" oninput="calcularTotalPDV()">
+            </div>
+            <hr><div class="flex justify-between text-lg font-bold"><span>Total:</span><span id="pdvTotal" class="text-green-600">R$ 0,00</span></div>
+          </div>
+          <div class="mt-4"><label class="text-sm font-medium text-gray-600 mb-1 block">Pagamento</label>
+            <select id="pdvPagamento" class="w-full border rounded-lg px-4 py-2.5"><option value="Dinheiro">Dinheiro</option><option value="PIX">PIX</option><option value="Cartao_Credito">Cartao Credito</option><option value="Cartao_Debito">Cartao Debito</option><option value="A_Prazo">A Prazo</option><option value="Bonificacao">Bonificacao</option><option value="A_Definir">A Definir</option></select></div>
+          <div id="pdvTrocoGrp" class="mt-3"><label class="text-sm font-medium text-gray-600 mb-1 block">Valor Recebido</label>
+            <input type="number" id="pdvValorRecebido" step="0.01" class="w-full border rounded-lg px-4 py-2.5" oninput="calcularTroco()">
+            <p class="text-sm mt-1">Troco: <span id="pdvTroco" class="font-semibold">R$ 0,00</span></p></div>
+          <div class="mt-4"><label class="text-sm font-medium text-gray-600 mb-1 block">Entregador</label>
+            <select id="pdvEntregador" class="w-full border rounded-lg px-4 py-2.5"><option value="">Selecione...</option></select></div>
+          <div class="mt-6 space-y-2">
+            <button onclick="finalizarVenda()" class="w-full bg-green-600 text-white py-3 rounded-lg font-semibold hover:bg-green-700"><i class="fas fa-check mr-2"></i>Finalizar Venda</button>
+            <button onclick="imprimirCupom()" class="w-full bg-blue-600 text-white py-2.5 rounded-lg font-medium hover:bg-blue-700 text-sm"><i class="fas fa-print mr-2"></i>Imprimir Cupom</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PEDIDOS -->
+  <div id="page-pedidos" class="page p-4 md:p-6">
+    <div class="bg-white rounded-xl shadow-sm p-5">
+      <div class="flex flex-col md:flex-row gap-4 mb-4">
+        <select id="filtroStatus" class="border rounded-lg px-4 py-2.5" onchange="carregarPedidos()"><option value="">Todos</option><option value="Pendente">Pendente</option><option value="Em Rota">Em Rota</option><option value="Entregue">Entregue</option><option value="Cancelado">Cancelado</option></select>
+      </div>
+      <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="bg-gray-50"><tr><th class="text-left px-4 py-3">#</th><th class="text-left px-4 py-3">Cliente</th><th class="text-left px-4 py-3">Data</th><th class="text-right px-4 py-3">Total</th><th class="text-center px-4 py-3">Status</th><th class="text-center px-4 py-3">Acoes</th></tr></thead><tbody id="listaPedidos" class="divide-y"></tbody></table></div>
+    </div>
+  </div>
+
+  <!-- CLIENTES -->
+  <div id="page-clientes" class="page p-4 md:p-6">
+    <div class="bg-white rounded-xl shadow-sm p-5">
+      <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-4">
+        <div class="relative flex-1 max-w-md"><input type="text" id="buscaClientes" placeholder="Buscar..." class="w-full border rounded-lg px-4 py-2.5 pl-10" oninput="carregarClientes()"><i class="fas fa-search absolute left-3 top-3 text-gray-400"></i></div>
+        <button onclick="abrirModalCliente()" class="bg-blue-600 text-white px-4 py-2.5 rounded-lg hover:bg-blue-700"><i class="fas fa-plus mr-2"></i>Novo Cliente</button>
+      </div>
+      <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="bg-gray-50"><tr><th class="text-left px-4 py-3">Nome</th><th class="text-left px-4 py-3">Telefone</th><th class="text-left px-4 py-3">Bairro</th><th class="text-center px-4 py-3">Acoes</th></tr></thead><tbody id="listaClientes" class="divide-y"></tbody></table></div>
+    </div>
+  </div>
+
+  <!-- PRODUTOS -->
+  <div id="page-produtos" class="page p-4 md:p-6">
+    <div class="bg-white rounded-xl shadow-sm p-5">
+      <div class="flex justify-between items-center mb-4">
+        <select id="filtroCategoria" class="border rounded-lg px-4 py-2.5" onchange="carregarProdutos()"><option value="">Todas</option><option value="Agua">Agua</option><option value="Gas">Gas</option><option value="Bebida">Bebida</option><option value="Outros">Outros</option></select>
+        <button onclick="abrirModalProduto()" class="bg-blue-600 text-white px-4 py-2.5 rounded-lg hover:bg-blue-700"><i class="fas fa-plus mr-2"></i>Novo</button>
+      </div>
+      <div id="listaProdutos"></div>
+    </div>
+  </div>
+
+  <!-- BAIRROS -->
+  <div id="page-bairros" class="page p-4 md:p-6">
+    <div class="bg-white rounded-xl shadow-sm p-5">
+      <div class="flex justify-between items-center mb-4"><h3 class="font-semibold">Bairros e Taxas</h3><button onclick="abrirModalBairro()" class="bg-blue-600 text-white px-4 py-2.5 rounded-lg hover:bg-blue-700"><i class="fas fa-plus mr-2"></i>Novo</button></div>
+      <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="bg-gray-50"><tr><th class="text-left px-4 py-3">Bairro</th><th class="text-right px-4 py-3">Taxa</th><th class="text-center px-4 py-3">Acoes</th></tr></thead><tbody id="listaBairros" class="divide-y"></tbody></table></div>
+    </div>
+  </div>
+
+  <!-- ENTREGADORES -->
+  <div id="page-entregadores" class="page p-4 md:p-6">
+    <div class="bg-white rounded-xl shadow-sm p-5">
+      <div class="flex justify-between items-center mb-4"><h3 class="font-semibold">Entregadores</h3><button onclick="abrirModalEntregador()" class="bg-blue-600 text-white px-4 py-2.5 rounded-lg hover:bg-blue-700"><i class="fas fa-plus mr-2"></i>Novo</button></div>
+      <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="bg-gray-50"><tr><th class="text-left px-4 py-3">Nome</th><th class="text-left px-4 py-3">Telefone</th><th class="text-center px-4 py-3">Acoes</th></tr></thead><tbody id="listaEntregadores" class="divide-y"></tbody></table></div>
+    </div>
+  </div>
+
+  <!-- COMODATOS -->
+  <div id="page-comodatos" class="page p-4 md:p-6">
+    <!-- Cards de Resumo -->
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+      <div class="bg-white rounded-xl shadow-sm p-4">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 bg-orange-100 rounded-lg flex items-center justify-center"><i class="fas fa-exchange-alt text-orange-500"></i></div>
+          <div><p class="text-xs text-gray-500">Total Ativos</p><p class="font-bold text-lg" id="comTotalAtivos">0</p></div>
+        </div>
+      </div>
+      <div class="bg-white rounded-xl shadow-sm p-4">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 bg-red-100 rounded-lg flex items-center justify-center"><i class="fas fa-exclamation-triangle text-red-500"></i></div>
+          <div><p class="text-xs text-gray-500">Vencidos</p><p class="font-bold text-lg text-red-600" id="comVencidos">0</p></div>
+        </div>
+      </div>
+      <div class="bg-white rounded-xl shadow-sm p-4">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 bg-yellow-100 rounded-lg flex items-center justify-center"><i class="fas fa-clock text-yellow-500"></i></div>
+          <div><p class="text-xs text-gray-500">Vencendo (7 dias)</p><p class="font-bold text-lg text-yellow-600" id="comVencendo">0</p></div>
+        </div>
+      </div>
+      <div class="bg-white rounded-xl shadow-sm p-4">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 bg-green-100 rounded-lg flex items-center justify-center"><i class="fas fa-check-circle text-green-500"></i></div>
+          <div><p class="text-xs text-gray-500">Devolvidos Hoje</p><p class="font-bold text-lg text-green-600" id="comDevolvidos">0</p></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Filtros e Ações -->
+    <div class="bg-white rounded-xl shadow-sm p-5 mb-4">
+      <div class="flex flex-wrap items-center gap-3 mb-4">
+        <select id="comFiltroStatus" class="border rounded-lg px-3 py-2 text-sm" onchange="carregarComodatos()">
+          <option value="">Todos os Status</option>
+          <option value="Aberto">Abertos</option>
+          <option value="Parcial">Parcialmente Devolvidos</option>
+          <option value="Devolvido">Devolvidos</option>
+          <option value="Cancelado">Cancelados</option>
+        </select>
+        <select id="comFiltroTipo" class="border rounded-lg px-3 py-2 text-sm" onchange="carregarComodatos()">
+          <option value="">Todos os Tipos</option>
+          <option value="Botijao">Botijoes</option>
+          <option value="Galao">Garrafões</option>
+          <option value="Garrafa">Garrafas</option>
+          <option value="Outro">Outros</option>
+        </select>
+        <select id="comFiltroPeriodo" class="border rounded-lg px-3 py-2 text-sm" onchange="carregarComodatos()">
+          <option value="">Todos os Periodos</option>
+          <option value="vencidos">Vencidos</option>
+          <option value="proximos">Vencendo em 7 dias</option>
+        </select>
+        <button onclick="abrirModalNovoComodato()" class="ml-auto bg-orange-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-orange-700"><i class="fas fa-plus mr-1"></i>Novo Emprestimo</button>
+        <button onclick="imprimirPagina('page-comodatos')" class="bg-gray-500 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-600"><i class="fas fa-print mr-1"></i>Imprimir</button>
+      </div>
+      
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="text-left px-4 py-2">#</th>
+              <th class="text-left px-4 py-2">Cliente</th>
+              <th class="text-left px-4 py-2">Produto</th>
+              <th class="text-center px-4 py-2">Tipo</th>
+              <th class="text-center px-4 py-2">Emprestado</th>
+              <th class="text-center px-4 py-2">Devolvido</th>
+              <th class="text-center px-4 py-2">Pendente</th>
+              <th class="text-center px-4 py-2">Previsao</th>
+              <th class="text-center px-4 py-2">Status</th>
+              <th class="text-center px-4 py-2">Acoes</th>
+            </tr>
+          </thead>
+          <tbody id="listaComodatos" class="divide-y"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ESTOQUE -->
+  <div id="page-estoque" class="page p-4 md:p-6">
+    <div class="bg-white rounded-xl shadow-sm p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="font-semibold"><i class="fas fa-warehouse mr-2 text-indigo-500"></i>Estoque</h3>
+        <button onclick="imprimirPagina('page-estoque')" class="bg-gray-500 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-600"><i class="fas fa-print mr-1"></i>Imprimir</button>
+      </div>
+      <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="bg-gray-50"><tr><th class="text-left px-4 py-3">Produto</th><th class="text-center px-4 py-3">Cheios</th><th class="text-center px-4 py-3">Vazios</th><th class="text-center px-4 py-3">Min</th><th class="text-center px-4 py-3">Status</th><th class="text-center px-4 py-3">Acao</th></tr></thead><tbody id="listaEstoque" class="divide-y"></tbody></table></div>
+    </div>
+  </div>
+
+  <!-- ENTREGAS -->
+  <div id="page-entregas" class="page p-4 md:p-6">
+    <div class="bg-white rounded-xl shadow-sm p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="font-semibold"><i class="fas fa-truck mr-2 text-teal-500"></i>Prestacao de Contas</h3>
+        <button onclick="imprimirPagina('page-entregas')" class="bg-gray-500 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-600"><i class="fas fa-print mr-1"></i>Imprimir</button>
+      </div>
+      <div class="flex gap-4 mb-4"><select id="entregaEntregador" class="border rounded-lg px-4 py-2.5" onchange="carregarPrestacao()"><option value="">Selecione...</option></select></div>
+      <div id="prestacaoContas" class="hidden">
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+          <div class="bg-green-50 border border-green-200 rounded-lg p-4 text-center"><p class="text-sm text-green-600">Dinheiro</p><p class="text-xl font-bold" id="prestDinheiro">R$ 0,00</p></div>
+          <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 text-center"><p class="text-sm text-blue-600">PIX</p><p class="text-xl font-bold" id="prestPix">R$ 0,00</p></div>
+          <div class="bg-purple-50 border border-purple-200 rounded-lg p-4 text-center"><p class="text-sm text-purple-600">Cartao</p><p class="text-xl font-bold" id="prestCartao">R$ 0,00</p></div>
+          <div class="bg-gray-50 border border-gray-200 rounded-lg p-4 text-center"><p class="text-sm text-gray-600">Total</p><p class="text-xl font-bold" id="prestTotal">R$ 0,00</p></div>
+        </div>
+        <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="bg-gray-50"><tr><th class="text-left px-4 py-3">#</th><th class="text-left px-4 py-3">Cliente</th><th class="text-right px-4 py-3">Total</th><th class="text-center px-4 py-3">Pagamento</th></tr></thead><tbody id="listaPrestacao" class="divide-y"></tbody></table></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RELATORIOS -->
+  <div id="page-relatorios" class="page p-4 md:p-6">
+    <div class="flex flex-wrap gap-2 mb-6 border-b pb-3">
+      <button onclick="abrirAbaRelatorio('periodo', this)" class="rel-tab active px-4 py-2 rounded-lg text-sm font-medium bg-blue-600 text-white">Por Periodo</button>
+      <button onclick="abrirAbaRelatorio('cliente', this)" class="rel-tab px-4 py-2 rounded-lg text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200">Por Cliente</button>
+      <button onclick="abrirAbaRelatorio('produto', this)" class="rel-tab px-4 py-2 rounded-lg text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200">Por Produto</button>
+      <button onclick="abrirAbaRelatorio('maisvendidos', this)" class="rel-tab px-4 py-2 rounded-lg text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200">Mais Vendidos</button>
+      <button onclick="abrirAbaRelatorio('menosvendidos', this)" class="rel-tab px-4 py-2 rounded-lg text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200">Menos Vendidos</button>
+      <button onclick="abrirAbaRelatorio('vendas', this)" class="rel-tab px-4 py-2 rounded-lg text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200">Detalhe Vendas</button>
+      <button onclick="abrirAbaRelatorio('inativos', this)" class="rel-tab px-4 py-2 rounded-lg text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200">Clientes Inativos</button>
+    </div>
+
+    <div id="rel-periodo" class="rel-conteudo">
+      <div class="bg-white rounded-xl shadow-sm p-5">
+        <h3 class="font-semibold mb-4"><i class="fas fa-chart-bar mr-2 text-blue-500"></i>Vendas por Periodo</h3>
+        <div class="flex gap-3 mb-4"><input type="date" id="relDataInicio" class="border rounded-lg px-4 py-2.5"><input type="date" id="relDataFim" class="border rounded-lg px-4 py-2.5"><button onclick="gerarRelatorioVendas()" class="bg-blue-600 text-white px-4 py-2.5 rounded-lg hover:bg-blue-700"><i class="fas fa-search mr-1"></i>Gerar</button><button onclick="imprimirRelatorio('relatorioVendas')" class="bg-gray-500 text-white px-4 py-2.5 rounded-lg hover:bg-gray-600"><i class="fas fa-print mr-1"></i>Imprimir</button></div>
+        <div id="relatorioVendas"></div>
+      </div>
+    </div>
+
+    <div id="rel-cliente" class="rel-conteudo hidden">
+      <div class="bg-white rounded-xl shadow-sm p-5">
+        <h3 class="font-semibold mb-4"><i class="fas fa-users mr-2 text-green-500"></i>Vendas por Cliente</h3>
+        <div class="flex gap-3 mb-4"><input type="date" id="relClienteInicio" class="border rounded-lg px-4 py-2.5"><input type="date" id="relClienteFim" class="border rounded-lg px-4 py-2.5"><button onclick="gerarRelatorioPorCliente()" class="bg-green-600 text-white px-4 py-2.5 rounded-lg hover:bg-green-700"><i class="fas fa-search mr-1"></i>Gerar</button><button onclick="imprimirRelatorio('relatorioPorCliente')" class="bg-gray-500 text-white px-4 py-2.5 rounded-lg hover:bg-gray-600"><i class="fas fa-print mr-1"></i>Imprimir</button></div>
+        <div id="relatorioPorCliente"></div>
+      </div>
+    </div>
+
+    <div id="rel-produto" class="rel-conteudo hidden">
+      <div class="bg-white rounded-xl shadow-sm p-5">
+        <h3 class="font-semibold mb-4"><i class="fas fa-box mr-2 text-orange-500"></i>Vendas por Produto</h3>
+        <div class="flex gap-3 mb-4"><input type="date" id="relProdutoInicio" class="border rounded-lg px-4 py-2.5"><input type="date" id="relProdutoFim" class="border rounded-lg px-4 py-2.5"><button onclick="gerarRelatorioPorProduto()" class="bg-orange-600 text-white px-4 py-2.5 rounded-lg hover:bg-orange-700"><i class="fas fa-search mr-1"></i>Gerar</button><button onclick="imprimirRelatorio('relatorioPorProduto')" class="bg-gray-500 text-white px-4 py-2.5 rounded-lg hover:bg-gray-600"><i class="fas fa-print mr-1"></i>Imprimir</button></div>
+        <div id="relatorioPorProduto"></div>
+      </div>
+    </div>
+
+    <div id="rel-maisvendidos" class="rel-conteudo hidden">
+      <div class="bg-white rounded-xl shadow-sm p-5">
+        <h3 class="font-semibold mb-4"><i class="fas fa-trophy mr-2 text-yellow-500"></i>Produtos Mais Vendidos</h3>
+        <div class="flex gap-3 mb-4"><input type="date" id="relMaisInicio" class="border rounded-lg px-4 py-2.5"><input type="date" id="relMaisFim" class="border rounded-lg px-4 py-2.5"><input type="number" id="relMaisLimite" value="10" class="border rounded-lg px-4 py-2.5 w-20" placeholder="Top"><button onclick="gerarRelatorioMaisVendidos()" class="bg-yellow-500 text-white px-4 py-2.5 rounded-lg hover:bg-yellow-600"><i class="fas fa-search mr-1"></i>Gerar</button><button onclick="imprimirRelatorio('relatorioMaisVendidos')" class="bg-gray-500 text-white px-4 py-2.5 rounded-lg hover:bg-gray-600"><i class="fas fa-print mr-1"></i>Imprimir</button></div>
+        <div id="relatorioMaisVendidos"></div>
+      </div>
+    </div>
+
+    <div id="rel-menosvendidos" class="rel-conteudo hidden">
+      <div class="bg-white rounded-xl shadow-sm p-5">
+        <h3 class="font-semibold mb-4"><i class="fas fa-arrow-down mr-2 text-red-500"></i>Produtos Menos Vendidos</h3>
+        <div class="flex gap-3 mb-4"><input type="date" id="relMenosInicio" class="border rounded-lg px-4 py-2.5"><input type="date" id="relMenosFim" class="border rounded-lg px-4 py-2.5"><input type="number" id="relMenosLimite" value="10" class="border rounded-lg px-4 py-2.5 w-20" placeholder="Top"><button onclick="gerarRelatorioMenosVendidos()" class="bg-red-500 text-white px-4 py-2.5 rounded-lg hover:bg-red-600"><i class="fas fa-search mr-1"></i>Gerar</button><button onclick="imprimirRelatorio('relatorioMenosVendidos')" class="bg-gray-500 text-white px-4 py-2.5 rounded-lg hover:bg-gray-600"><i class="fas fa-print mr-1"></i>Imprimir</button></div>
+        <div id="relatorioMenosVendidos"></div>
+      </div>
+    </div>
+
+    <div id="rel-vendas" class="rel-conteudo hidden">
+      <div class="bg-white rounded-xl shadow-sm p-5">
+        <h3 class="font-semibold mb-4"><i class="fas fa-file-invoice mr-2 text-purple-500"></i>Detalhe de Vendas</h3>
+        <div class="flex flex-wrap gap-3 mb-4">
+          <input type="date" id="relVendaInicio" class="border rounded-lg px-4 py-2.5">
+          <input type="date" id="relVendaFim" class="border rounded-lg px-4 py-2.5">
+          <select id="relVendaStatus" class="border rounded-lg px-4 py-2.5"><option value="">Todos status</option><option value="Pendente">Pendente</option><option value="Em Rota">Em Rota</option><option value="Entregue">Entregue</option><option value="Cancelado">Cancelado</option></select>
+          <select id="relVendaPagamento" class="border rounded-lg px-4 py-2.5"><option value="">Todas formas</option><option value="Dinheiro">Dinheiro</option><option value="PIX">PIX</option><option value="Cartao_Credito">Cartao Credito</option><option value="Cartao_Debito">Cartao Debito</option><option value="A_Prazo">A Prazo</option><option value="Bonificacao">Bonificacao</option><option value="A_Definir">A Definir</option></select>
+          <button onclick="gerarRelatorioDetalheVendas()" class="bg-purple-600 text-white px-4 py-2.5 rounded-lg hover:bg-purple-700"><i class="fas fa-search mr-1"></i>Gerar</button>
+          <button onclick="imprimirRelatorio('relatorioDetalheVendas')" class="bg-gray-500 text-white px-4 py-2.5 rounded-lg hover:bg-gray-600"><i class="fas fa-print mr-1"></i>Imprimir</button>
+        </div>
+        <div id="relatorioDetalheVendas"></div>
+      </div>
+    </div>
+
+    <div id="rel-inativos" class="rel-conteudo hidden">
+      <div class="bg-white rounded-xl shadow-sm p-5">
+        <h3 class="font-semibold mb-4"><i class="fas fa-user-slash mr-2 text-gray-500"></i>Clientes Inativos</h3>
+        <div class="flex gap-3 mb-4"><input type="number" id="relDias" value="30" class="border rounded-lg px-4 py-2.5 w-20"><label class="text-sm text-gray-600 flex items-center">dias sem pedido</label><button onclick="gerarRelatorioClientes()" class="bg-gray-600 text-white px-4 py-2.5 rounded-lg hover:bg-gray-700"><i class="fas fa-search mr-1"></i>Gerar</button><button onclick="imprimirRelatorio('relatorioClientes')" class="bg-gray-500 text-white px-4 py-2.5 rounded-lg hover:bg-gray-600"><i class="fas fa-print mr-1"></i>Imprimir</button></div>
+        <div id="relatorioClientes" class="overflow-x-auto"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- WHATSAPP -->
+  <div id="page-whatsapp" class="page p-4 md:p-6">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-6">
+      <!-- Coluna Esquerda: Status e Config -->
+      <div class="space-y-4">
+        <!-- Status da Conexao -->
+        <div class="bg-white rounded-xl shadow-sm p-5">
+          <h3 class="font-semibold mb-4 flex items-center gap-2"><i class="fab fa-whatsapp text-green-500"></i> WhatsApp Bot</h3>
+          <div class="flex items-center justify-between mb-4">
+            <span class="text-sm text-gray-600">Status:</span>
+            <span id="waStatusBadge" class="px-3 py-1 rounded-full text-sm font-medium bg-red-100 text-red-700">Desconectado</span>
+          </div>
+          <div id="waQRSection" class="hidden text-center mb-4">
+            <p class="text-sm text-gray-500 mb-2">Escaneie o QR Code:</p>
+            <div id="waQRCode" class="bg-white p-4 rounded-lg border inline-block">
+              <p class="text-gray-400 text-sm">Aguardando QR...</p>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="waConectar()" id="waBtnConectar" class="flex-1 bg-green-600 text-white py-2.5 rounded-lg font-medium hover:bg-green-700"><i class="fas fa-plug mr-2"></i>Conectar</button>
+            <button onclick="waDesconectar()" id="waBtnDesconectar" class="flex-1 bg-red-600 text-white py-2.5 rounded-lg font-medium hover:bg-red-700 hidden"><i class="fas fa-times mr-2"></i>Desconectar</button>
+          </div>
+          <button onclick="waLimparDados()" class="w-full mt-3 bg-gray-500 text-white py-2 rounded-lg text-sm font-medium hover:bg-gray-600"><i class="fas fa-trash-alt mr-2"></i>Limpar Dados da Conexao</button>
+        </div>
+
+        <!-- Configuracoes do Bot -->
+        <div class="bg-white rounded-xl shadow-sm p-5">
+          <h3 class="font-semibold mb-4 flex items-center gap-2"><i class="fas fa-cog text-blue-500"></i> Configuracoes</h3>
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-sm text-gray-600">Atendente Ativo:</span>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" id="waAtivoToggle" class="sr-only peer" onchange="waToggleAtivo()">
+                <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-600"></div>
+              </label>
+            </div>
+            <div>
+              <label class="text-sm font-medium text-gray-600">Horario Seg-Sab</label>
+              <div class="flex gap-2 mt-1">
+                <input type="time" id="waHorarioInicio" value="08:00" class="border rounded-lg px-3 py-1.5 text-sm flex-1">
+                <span class="flex items-center text-gray-500">as</span>
+                <input type="time" id="waHorarioFim" value="22:00" class="border rounded-lg px-3 py-1.5 text-sm flex-1">
+              </div>
+            </div>
+            <div>
+              <label class="text-sm font-medium text-gray-600">Horario Domingo</label>
+              <div class="flex gap-2 mt-1">
+                <input type="time" id="waHorarioDomInicio" value="08:00" class="border rounded-lg px-3 py-1.5 text-sm flex-1">
+                <span class="flex items-center text-gray-500">as</span>
+                <input type="time" id="waHorarioDomFim" value="18:00" class="border rounded-lg px-3 py-1.5 text-sm flex-1">
+              </div>
+            </div>
+            <button onclick="waSalvarConfig()" class="w-full bg-blue-600 text-white py-2 rounded-lg text-sm font-medium hover:bg-blue-700"><i class="fas fa-save mr-1"></i>Salvar Config</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Coluna Meio: Conversas Ativas -->
+      <div class="lg:col-span-2 space-y-4">
+        <!-- Conversas Ativas -->
+        <div class="bg-white rounded-xl shadow-sm p-5">
+          <h3 class="font-semibold mb-4 flex items-center gap-2"><i class="fas fa-comments text-purple-500"></i> Conversas Ativas</h3>
+          <div id="waListaConversas" class="space-y-2">
+            <p class="text-gray-400 text-sm text-center py-8">Nenhuma conversa ativa</p>
+          </div>
+        </div>
+
+        <!-- Chat / Historico -->
+        <div class="bg-white rounded-xl shadow-sm p-5">
+          <h3 class="font-semibold mb-4 flex items-center gap-2"><i class="fas fa-comment-dots text-green-500"></i> Chat em Tempo Real</h3>
+          <div id="waChatMensagens" class="h-80 overflow-y-auto border rounded-lg p-4 bg-gray-50 mb-3">
+            <p class="text-gray-400 text-sm text-center">Aguardando mensagens...</p>
+          </div>
+          <div class="flex gap-2">
+            <input type="text" id="waChatTelefone" placeholder="Telefone (ex: 5511999999999)" class="border rounded-lg px-4 py-2.5 text-sm w-48">
+            <input type="text" id="waChatMensagem" placeholder="Mensagem..." class="flex-1 border rounded-lg px-4 py-2.5 text-sm" onkeydown="if(event.key==='Enter')waEnviarMensagem()">
+            <button onclick="waEnviarMensagem()" class="bg-green-600 text-white px-4 py-2.5 rounded-lg text-sm hover:bg-green-700"><i class="fas fa-paper-plane"></i></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONFIGURACOES -->
+  <div id="page-configuracoes" class="page p-4 md:p-6">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+      <!-- Dados da Empresa -->
+      <div class="bg-white rounded-xl shadow-sm p-5">
+        <h3 class="font-semibold mb-4 flex items-center gap-2"><i class="fas fa-building text-blue-500"></i> Dados da Empresa</h3>
+        <form id="formEmpresa" class="space-y-3">
+          <div class="flex flex-col items-center mb-4">
+            <div id="logoPreview" class="w-32 h-32 rounded-xl border-2 border-dashed border-gray-300 flex items-center justify-center overflow-hidden bg-gray-50 mb-2">
+              <i class="fas fa-image text-4xl text-gray-300"></i>
+            </div>
+            <div class="flex gap-2">
+              <label class="cursor-pointer bg-blue-600 text-white px-3 py-1.5 rounded-lg text-sm hover:bg-blue-700"><i class="fas fa-upload mr-1"></i>Logo<input type="file" id="logoFile" accept="image/*" class="hidden" onchange="uploadLogo()"></label>
+              <button type="button" onclick="removerLogo()" class="bg-red-500 text-white px-3 py-1.5 rounded-lg text-sm hover:bg-red-600"><i class="fas fa-trash mr-1"></i>Remover</button>
+            </div>
+          </div>
+          <div><label class="text-sm font-medium text-gray-600">Razao Social</label><input type="text" id="cfgRazaoSocial" class="w-full border rounded-lg px-4 py-2.5"></div>
+          <div><label class="text-sm font-medium text-gray-600">Nome Fantasia</label><input type="text" id="cfgNomeFantasia" class="w-full border rounded-lg px-4 py-2.5"></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="text-sm font-medium text-gray-600">CNPJ</label><input type="text" id="cfgCnpj" class="w-full border rounded-lg px-4 py-2.5" placeholder="00.000.000/0000-00"></div>
+            <div><label class="text-sm font-medium text-gray-600">Inscricao Estadual</label><input type="text" id="cfgIe" class="w-full border rounded-lg px-4 py-2.5"></div>
+          </div>
+          <div class="grid grid-cols-3 gap-3">
+            <div class="col-span-2"><label class="text-sm font-medium text-gray-600">Endereco</label><input type="text" id="cfgEndereco" class="w-full border rounded-lg px-4 py-2.5"></div>
+            <div><label class="text-sm font-medium text-gray-600">Numero</label><input type="text" id="cfgNumero" class="w-full border rounded-lg px-4 py-2.5"></div>
+          </div>
+          <div class="grid grid-cols-3 gap-3">
+            <div><label class="text-sm font-medium text-gray-600">Bairro</label><input type="text" id="cfgBairro" class="w-full border rounded-lg px-4 py-2.5"></div>
+            <div><label class="text-sm font-medium text-gray-600">Cidade</label><input type="text" id="cfgCidade" class="w-full border rounded-lg px-4 py-2.5"></div>
+            <div><label class="text-sm font-medium text-gray-600">UF</label><input type="text" id="cfgUf" class="w-full border rounded-lg px-4 py-2.5" maxlength="2" placeholder="SP"></div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="text-sm font-medium text-gray-600">CEP</label><input type="text" id="cfgCep" class="w-full border rounded-lg px-4 py-2.5" placeholder="00000-000"></div>
+            <div><label class="text-sm font-medium text-gray-600">Telefone</label><input type="text" id="cfgTelefone" class="w-full border rounded-lg px-4 py-2.5"></div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="text-sm font-medium text-gray-600">Email</label><input type="email" id="cfgEmail" class="w-full border rounded-lg px-4 py-2.5"></div>
+            <div><label class="text-sm font-medium text-gray-600">Website</label><input type="text" id="cfgWebsite" class="w-full border rounded-lg px-4 py-2.5"></div>
+          </div>
+          <button type="submit" class="w-full bg-blue-600 text-white py-2.5 rounded-lg font-medium hover:bg-blue-700"><i class="fas fa-save mr-2"></i>Salvar Dados da Empresa</button>
+        </form>
+      </div>
+
+      <!-- Dados Bancarios e PIX -->
+      <div class="space-y-6">
+
+        <!-- Dados Bancarios -->
+        <div class="bg-white rounded-xl shadow-sm p-5">
+          <h3 class="font-semibold mb-4 flex items-center gap-2"><i class="fas fa-university text-green-500"></i> Dados Bancarios</h3>
+          <form id="formBanco" class="space-y-3">
+            <div class="grid grid-cols-2 gap-3">
+              <div><label class="text-sm font-medium text-gray-600">Banco</label><select id="cfgBancoNome" class="w-full border rounded-lg px-4 py-2.5"><option value="">Selecione...</option><option value="Banco do Brasil">Banco do Brasil</option><option value="Bradesco">Bradesco</option><option value="Itau">Itau</option><option value="Caixa Economica">Caixa Economica</option><option value="Santander">Santander</option><option value="BTG Pactual">BTG Pactual</option><option value="Inter">Inter</option><option value="Mercado Pago">Mercado Pago</option><option value="Nubank">Nubank</option><option value="PagSeguro">PagSeguro</option><option value="Outro">Outro</option></select></div>
+              <div><label class="text-sm font-medium text-gray-600">Codigo</label><input type="text" id="cfgBancoCodigo" class="w-full border rounded-lg px-4 py-2.5" placeholder="001"></div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div><label class="text-sm font-medium text-gray-600">Agencia</label><input type="text" id="cfgAgencia" class="w-full border rounded-lg px-4 py-2.5"></div>
+              <div><label class="text-sm font-medium text-gray-600">Conta</label><input type="text" id="cfgConta" class="w-full border rounded-lg px-4 py-2.5"></div>
+            </div>
+            <div><label class="text-sm font-medium text-gray-600">Tipo de Conta</label><select id="cfgTipoConta" class="w-full border rounded-lg px-4 py-2.5"><option value="Corrente">Corrente</option><option value="Poupanca">Poupanca</option><option value="Pagamento">Pagamento</option></select></div>
+            <div><label class="text-sm font-medium text-gray-600">Titular</label><input type="text" id="cfgTitularNome" class="w-full border rounded-lg px-4 py-2.5"></div>
+            <div><label class="text-sm font-medium text-gray-600">CPF do Titular</label><input type="text" id="cfgTitularCpf" class="w-full border rounded-lg px-4 py-2.5" placeholder="000.000.000-00"></div>
+            <button type="submit" class="w-full bg-green-600 text-white py-2.5 rounded-lg font-medium hover:bg-green-700"><i class="fas fa-save mr-2"></i>Salvar Dados Bancarios</button>
+          </form>
+        </div>
+
+        <!-- Chave PIX -->
+        <div class="bg-white rounded-xl shadow-sm p-5">
+          <h3 class="font-semibold mb-4 flex items-center gap-2"><i class="fas fa-qrcode text-purple-500"></i> Chave PIX</h3>
+          <form id="formPix" class="space-y-3">
+            <div><label class="text-sm font-medium text-gray-600">Tipo da Chave</label><select id="cfgTipoChave" class="w-full border rounded-lg px-4 py-2.5"><option value="CNPJ">CNPJ</option><option value="CPF">CPF</option><option value="Telefone">Telefone</option><option value="Email">Email</option><option value="Aleatoria">Chave Aleatoria</option></select></div>
+            <div><label class="text-sm font-medium text-gray-600">Chave PIX</label><input type="text" id="cfgChavePix" class="w-full border rounded-lg px-4 py-2.5" placeholder="00.000.000/0000-00"></div>
+            <div><label class="text-sm font-medium text-gray-600">Banco (se aplicavel)</label><input type="text" id="cfgBancoPix" class="w-full border rounded-lg px-4 py-2.5" placeholder="Ex: Mercado Pago, Nubank..."></div>
+            <div><label class="text-sm font-medium text-gray-600">Descricao</label><input type="text" id="cfgDescricaoPix" class="w-full border rounded-lg px-4 py-2.5" placeholder="Ex: Pagamento para Deposito Agua & CIA"></div>
+            <button type="submit" class="w-full bg-purple-600 text-white py-2.5 rounded-lg font-medium hover:bg-purple-700"><i class="fas fa-save mr-2"></i>Salvar Chave PIX</button>
+          </form>
+          <div id="pixPreview" class="hidden mt-4 p-4 bg-gray-50 rounded-lg border text-center">
+            <p class="text-xs text-gray-500 mb-2">Preview da Chave PIX para seus clientes:</p>
+            <div class="bg-white rounded-lg p-4 shadow-sm border">
+              <p class="font-bold text-gray-800" id="pixPreviewChave"></p>
+              <p class="text-sm text-gray-500" id="pixPreviewBanco"></p>
+              <p class="text-xs text-gray-400 mt-1" id="pixPreviewDesc"></p>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Identificacao do cardapio -->
+      <div class="col-span-full">
+        <div class="bg-white rounded-xl shadow-sm p-5">
+          <h3 class="font-semibold mb-4 flex items-center gap-2"><i class="fas fa-link text-blue-500"></i> Cardapio Digital na Nuvem</h3>
+          <p class="text-sm text-gray-500 mb-4">Identifica este deposito no cardapio hospedado na nuvem. A chave e usada no link enviado ao cliente e deve existir no mapa <code>depositos.json</code> publicado junto do cardapio.</p>
+          <form id="formCardapio" class="space-y-3 max-w-md">
+            <div><label class="text-sm font-medium text-gray-600">Chave do Deposito (slug)</label><input type="text" id="cfgChaveDeposito" class="w-full border rounded-lg px-4 py-2.5" placeholder="ex: deposito-sao-joao"></div>
+            <div><label class="text-sm font-medium text-gray-600">URL base do Cardapio na Nuvem</label><input type="text" id="cfgUrlCardapio" class="w-full border rounded-lg px-4 py-2.5" placeholder="https://seudominio.vercel.app (deixe vazio p/ usar o servidor local)"></div>
+            <p class="text-xs text-gray-400">Este endereco e o cardapio que o cliente abre. A URL do tunel de cada deposito fica no <code>depositos.json</code>.</p>
+            <button type="submit" class="bg-blue-600 text-white px-4 py-2.5 rounded-lg font-medium hover:bg-blue-700"><i class="fas fa-save mr-2"></i>Salvar Cardapio</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Seguranca -->
+      <div class="col-span-full">
+        <div class="bg-white rounded-xl shadow-sm p-5">
+          <h3 class="font-semibold mb-4 flex items-center gap-2"><i class="fas fa-shield-alt text-red-500"></i> Seguranca do Sistema</h3>
+          <p class="text-sm text-gray-500 mb-4">Configure uma senha para proteger o acesso ao painel administrativo pela rede.</p>
+          <form id="formSeguranca" class="space-y-3 max-w-md">
+            <div><label class="text-sm font-medium text-gray-600">Senha do Administrador</label><input type="password" id="cfgSenhaAdmin" class="w-full border rounded-lg px-4 py-2.5" placeholder="Deixe vazio para desativar"></div>
+            <button type="submit" class="bg-red-600 text-white px-4 py-2.5 rounded-lg font-medium hover:bg-red-700"><i class="fas fa-save mr-2"></i>Salvar Senha</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Backup e Restauracao -->
+      <div class="col-span-full">
+        <div class="bg-white rounded-xl shadow-sm p-5">
+          <h3 class="font-semibold mb-4 flex items-center gap-2"><i class="fas fa-database text-green-500"></i> Backup e Restauracao do Sistema</h3>
+          <p class="text-sm text-gray-500 mb-4">Faz backup completo do banco de dados, configuracoes e sessoes do WhatsApp. Salve seus dados regularmente.</p>
+          
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+            <div class="border rounded-lg p-4">
+              <h4 class="font-medium text-gray-700 mb-2"><i class="fas fa-download mr-1 text-green-500"></i> Criar Backup</h4>
+              <p class="text-xs text-gray-400 mb-3">Baixa um arquivo .zip com todos os dados do sistema.</p>
+              <button onclick="criarBackup()" class="w-full bg-green-600 text-white py-2.5 rounded-lg font-medium hover:bg-green-700" id="btnBackup">
+                <i class="fas fa-download mr-2"></i>Baixar Backup Agora
+              </button>
+            </div>
+            <div class="border rounded-lg p-4">
+              <h4 class="font-medium text-gray-700 mb-2"><i class="fas fa-upload mr-1 text-blue-500"></i> Restaurar Backup</h4>
+              <p class="text-xs text-gray-400 mb-3">Restaure o sistema a partir de um backup salvo.</p>
+              <div class="flex gap-2">
+                <select id="backupSelect" class="flex-1 border rounded-lg px-3 py-2 text-sm">
+                  <option value="">Selecione um backup...</option>
+                </select>
+                <button onclick="restaurarBackup()" class="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700" id="btnRestaurar">
+                  <i class="fas fa-upload"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="listaBackups" class="mt-4"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</main>
+
+<!-- SIDEBAR OVERLAY (mobile) -->
+<div id="sidebarOverlay" class="fixed inset-0 bg-black/50 z-40 hidden" onclick="document.getElementById('sidebar').classList.remove('open');this.classList.add('hidden')"></div>
+
+<!-- MODAL -->
+<div id="modalOverlay" class="fixed inset-0 bg-black/50 z-50 hidden flex items-center justify-center p-4" onclick="if(event.target===this)fecharModal()">
+  <div id="modalContent" class="bg-white rounded-xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto slide-in"></div>
+</div>
+
+<script src="/js/app.js"></script>
+</body>
+</html>

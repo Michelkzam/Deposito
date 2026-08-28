@@ -1,0 +1,7 @@
+node_modules/
+data/
+dist_instalador/
+dist_electron/
+*.db
+*.log
+.env
